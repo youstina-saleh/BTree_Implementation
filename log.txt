@@ -1,0 +1,24 @@
+Insert 10:
+Level 0: [10] 
+Splits so far: 0
+
+Insert 20:
+Level 0: [10 20] 
+Splits so far: 0
+
+Insert 5:
+Level 0: [5 10 20] 
+Splits so far: 0
+
+Delete 10: (delete is optional)
+Search 20: FOUND
+Insert 6:
+Level 0: [10] 
+Level 1: [5 6] [20] 
+Splits so far: 1
+
+Insert 12:
+Level 0: [10] 
+Level 1: [5 6] [12 20] 
+Splits so far: 1
+
