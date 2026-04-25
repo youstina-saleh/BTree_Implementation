@@ -2,7 +2,8 @@
 #include <fstream>
 #include <sstream>
 using namespace std;
-int globalSplitCounter = 0;
+//int globalSplitCounter = 0;
+class BTree; //forward declaration, very important as we added refrences to btree for the sake of solving counting splits 
 class BTreeNode {
 public: 
     int *keys;   //the keys stored in a node.
@@ -14,10 +15,14 @@ public:
 
     BTreeNode (int _t, bool _leaf);
     ~BTreeNode(); //as we used allocation using new keyword.
-    void insertNonFull(int k);
-    void splitChild(int i, BTreeNode *y);
+    void insertNonFull(int k, BTree* tree); //we also added a reference to the definition for counter splits!
+    void splitChild(int i, BTreeNode *y, BTree* tree);
     void traverseNode() const; //a method we can simply call in the tree itself
     bool searchNode(int k) const; //for part 5
+
+    //fro part 11
+    void saveNode(BTreeNode* node, ofstream& out);
+    BTreeNode* restoreNode(ifstream& in, int t);
 };
 
 class BTree {
@@ -37,6 +42,9 @@ class BTree {
 
     void printVisualization();
     void clearTree();
+    //for part 11
+    void saveTree(const string& filename); //the data set for our program
+    void restoreTree(const string& filename);
 };
 
 BTreeNode::BTreeNode(int _t, bool _leaf) {
@@ -60,7 +68,7 @@ BTreeNode::~BTreeNode() {
         delete[] keys;
         delete[] children;
     }
-void BTreeNode::insertNonFull(int k) {
+void BTreeNode::insertNonFull(int k, BTree* tree) {  //aslo added a refernce to teh definition for counter splits!
     int i = n - 1; //starting from the last key
     int order = 2 * t - 1;
     if (leaf) { //if we are in leaf node, check the order (acending) 
@@ -80,16 +88,16 @@ void BTreeNode::insertNonFull(int k) {
 
         //handling the children poiters ba2a and splits.
         if (children[i]->n == order) {
-            splitChild(i, children[i]);
+            splitChild(i, children[i], tree); //we pass a reference to count splits!
             if (keys[i] < k) {
                 i++;
             }
         }
-        children[i]->insertNonFull(k); 
+        children[i]->insertNonFull(k, tree); 
     }
 }
 
-void BTreeNode::splitChild(int i, BTreeNode* y) {
+void BTreeNode::splitChild(int i, BTreeNode* y, BTree* tree) {
     //creating a new node z and it is storing the right half of the tree
     BTreeNode *z = new BTreeNode(y->t, y->leaf); 
     int midIndex = t - 1;
@@ -119,7 +127,8 @@ void BTreeNode::splitChild(int i, BTreeNode* y) {
     keys[i] = midKey;  
     //update # of keys of the parent
     n++;
-    globalSplitCounter++;
+    tree->splitCounter++; //so we added a reference to the function definition
+    //globalSplitCounter++;
 }
 
 void BTreeNode::traverseNode() const {
@@ -144,6 +153,37 @@ bool BTreeNode::searchNode(int k) const {
         return false;
     return children[i]->searchNode(k);
 }
+//for part 11, we will use pre order traversal (root and then the children) for saving and then we will reconstruct using the same order in restoring, so we can easily restore the tree structure as well as the keys.
+void saveNode(BTreeNode* node, ofstream& out) {
+    // Write: isLeaf  numKeys  key[0] key[1] ... key[n-1]
+    out << node->leaf << " " << node->n;
+    for (int i = 0; i < node->n; i++)
+        out << " " << node->keys[i];
+    out << "\n";
+
+    // If internal, recurse into every child (n+1 of them)
+    if (!node->leaf)
+        for (int i = 0; i <= node->n; i++)
+            saveNode(node->children[i], out);
+}
+    BTreeNode* restoreNode(ifstream& in, int t) {
+    int isLeaf, numKeys;
+    if (!(in >> isLeaf >> numKeys))
+        return nullptr;                    // end of file / error
+
+    BTreeNode* node = new BTreeNode(t, isLeaf == 1);
+    node->n = numKeys;
+    for (int i = 0; i < numKeys; i++)
+        in >> node->keys[i];
+
+    // If internal, recursively restore each child
+    if (!node->leaf)
+        for (int i = 0; i <= numKeys; i++)
+            node->children[i] = restoreNode(in, t);
+
+    return node;
+}
+//===================================================
 //BTree class methods
 BTree::BTree(int _t) {
         t = _t;
@@ -212,19 +252,17 @@ void BTree::levelOrder() {
     if (root->n == degree) {
         BTreeNode *s = new BTreeNode(t, false);
         s->children[0] = root;
-        s->splitChild(0, root);
+        s->splitChild(0, root,this); //we pass a reference to count splits!
 
         int i = 0;
         if (s->keys[0] < k)
             i++;
 
-        s->children[i]->insertNonFull(k);
+        s->children[i]->insertNonFull(k, this);
         root = s;
     } 
     else 
-        root->insertNonFull(k);
-
-    splitCounter = globalSplitCounter;
+        root->insertNonFull(k, this);
 }
 
 void BTree::printLevelOrder(ostream &out) {
@@ -281,8 +319,47 @@ void BTree::printVisualization() { // to be called after each operation so adds 
 void BTree::clearTree() { 
     delete root;
     root = new BTreeNode(t, true);
-    globalSplitCounter = 0;
     splitCounter = 0;
+}
+//=================================================================
+
+//all code related to part 11:
+//what we want, serializing using pre order traversal(root and then teh cheidler)and then in restoring we wil
+//reconnstruct using the same oredr
+//yeb2aa 
+void BTree::saveTree(const string& filename) {
+    ofstream out(filename);
+    if (!out.is_open()) {
+        cout << "Error: cannot open " << endl;
+        return;
+    }
+    out << t << "\n";          // first line: degree, so RESTORE knows it
+    saveNode(root, out);
+    out.close();
+}
+
+void BTree::restoreTree(const string& filename) {
+    ifstream in(filename);
+    if (!in.is_open()) {
+        cout << "Error: cannot open " <<endl;
+        return;
+    }
+
+    // Free current tree
+    delete root;
+    splitCounter = 0;
+
+    int savedT;
+    in >> savedT;
+    t = savedT;
+
+    root = restoreNode(in, t);
+    if (!root) {
+        root = new BTreeNode(t, true);
+    }
+
+    in.close();
+    levelOrder();
 }
 //==================================================================
     //file handling 
@@ -349,10 +426,14 @@ void BTree::clearTree() {
 
     file.close();
 }
+
 //==================================================================
 int main() {
     BTree tree(2);  // t=2 means 2-3-4 tree (max 3 keys per node)
     tree.processFile("input.txt");
+
+    //solving part 9
+    cout << "Total splits after processing file: " << tree.splitCounter << "\n";
 
     //now simple insertion and testing fro part 8
     BTree tree2(2);
@@ -366,7 +447,7 @@ int main() {
 
     cout << "Normal Insertion:\n";
     tree2.printVisualization();
-
+    cout << "Splits in tree2: " << tree2.splitCounter << "\n";
     tree2.clearTree();
 
     //reverse oreder insertion (there is no instruction for doing it in another optimized way f 3ady)
@@ -380,6 +461,41 @@ int main() {
     cout << "Reverse Insertion:\n";
     tree2.printVisualization();
 
+    //solving part 9
+    //note it is also mentioned inside the visualization but i want to explicitly show you that 
+    //it does work.
+    cout << "Splits in tree2: " << tree2.splitCounter << "\n";
+
+    tree2.clearTree();
+
+    //test for part 7
+    tree2.insertTree(10);
+    tree2.insertTree(20);
+    tree2.insertTree(30);
+    tree2.insertTree(40);
+
+    tree2.printVisualization();
+
+    //test part 11, saving and restoring the tree
+    BTree tree3(2);
+    tree3.insertTree(1);
+    tree3.insertTree(2);
+    tree3.insertTree(3);
+    tree3.insertTree(5);
+    // tree3.insertTree(12);
+    // tree3.insertTree(30);
+
+    tree3.printVisualization();
+
+    cout << "saving tree3 to snapshot.dat.\n";
+    tree3.saveTree("snapshot.dat");
+
+    BTree tree4(2);
+    cout << "restoring tree4 from snapshot.dat.\n";
+    tree4.restoreTree("snapshot.dat");
+    tree4.printVisualization();//test that part 11 works fine/
+
+    //snapshot still has issues !!
     return 0;
 }
 
